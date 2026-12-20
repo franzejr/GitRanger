@@ -10,7 +10,11 @@ final class PRReviewViewModel {
     var isLoading = false
     var isLoadingSecondReview = false
     var error: String?
-    var diff: String?
+    var previousReview: PriorReview?
+    var contextStatus: String?
+    var includeGenerated = false
+    var files = InboxFileBrowser()
+    var diff: String? { didSet { files = InboxFileBrowser() } }
     var prDetail: PRDetail?
     var selectedPR: PullRequest?
     var isCached = false
@@ -96,6 +100,8 @@ final class PRReviewViewModel {
 
     func prepareToLoad(_ pr: PullRequest) {
         selectedPR = pr
+        contextStatus = nil
+        previousReview = nil
         isLoading = true
         error = nil
         review = nil
@@ -154,6 +160,7 @@ final class PRReviewViewModel {
                 )
             }
 
+            previousReview = findPriorReview(repoURL: repo.url, pr: pr)
             loadCachedSubAgentReviews(
                 repoUrl: repo.url,
                 prNumber: pr.number,
@@ -201,21 +208,18 @@ final class PRReviewViewModel {
             let customPrompt = repo.reviewPrompt
                 ?? UserDefaults.standard.string(forKey: "prReviewPrompt")
 
-            let prompt = PromptBuilder.buildPRReviewPrompt(.init(
-                prTitle: input.prTitle,
-                prBody: input.prBody,
-                prAuthor: input.prAuthor,
-                baseBranch: input.baseBranch,
-                headBranch: input.headBranch,
-                diff: diff,
-                customPrompt: customPrompt
-            ))
-
             let provider = AIServiceFactory.activeProvider()
-            let result = try await provider.generate(
-                prompt: prompt,
-                repoPath: URL(fileURLWithPath: repo.localPath)
-            )
+            let result = try await runReview(repo: repo, pr: pr, diff: diff, provider: provider) { part in
+                PromptBuilder.buildPRReviewPrompt(.init(
+                    prTitle: input.prTitle,
+                    prBody: input.prBody,
+                    prAuthor: input.prAuthor,
+                    baseBranch: input.baseBranch,
+                    headBranch: input.headBranch,
+                    diff: part,
+                    customPrompt: customPrompt
+                ))
+            }
 
             review = result
             reviewMetadata = ReviewRunMetadata(
@@ -249,20 +253,17 @@ final class PRReviewViewModel {
         secondReview = nil
 
         do {
-            let prompt = PromptBuilder.buildSecondReviewPrompt(.init(
-                firstReview: firstReview,
-                prTitle: pr.title,
-                prAuthor: pr.authorLogin,
-                baseBranch: pr.baseRefName,
-                headBranch: pr.headRefName,
-                diff: diff
-            ))
-
             let provider = AIServiceFactory.activeProvider()
-            let result = try await provider.generate(
-                prompt: prompt,
-                repoPath: URL(fileURLWithPath: repo.localPath)
-            )
+            let result = try await runReview(repo: repo, pr: pr, diff: diff, provider: provider) { part in
+                PromptBuilder.buildSecondReviewPrompt(.init(
+                    firstReview: firstReview,
+                    prTitle: pr.title,
+                    prAuthor: pr.authorLogin,
+                    baseBranch: pr.baseRefName,
+                    headBranch: pr.headRefName,
+                    diff: part
+                ))
+            }
 
             secondReview = result
             updateCachedSecondReview(
@@ -315,6 +316,9 @@ final class PRReviewViewModel {
         launchedAgentCount = 0
     }
 
+}
+
+extension PRReviewViewModel {
     // MARK: - Verdict Parsing
 
     nonisolated static func parseVerdict(_ text: String) -> Bool? {

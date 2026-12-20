@@ -13,7 +13,7 @@ import (
 	proc "github.com/franzejr/gitranger/cli/internal/process"
 )
 
-const maxDiffBytes = 30_000
+const maxDiffBytes = 150_000
 
 var agentNames = map[string]string{
 	"summary":      "Summary",

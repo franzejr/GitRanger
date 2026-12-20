@@ -31,14 +31,16 @@ struct ChangesDetailView: View {
             fileHeader(file)
 
             if let diff = viewModel.fileDiff, !diff.isEmpty {
-                DiffView(
-                    diff: diff,
-                    contentID: "\(file.id):\(viewModel.fileDiffRevision)",
-                    presentation: layout == .inline ? .inline : .split
-                )
+                ScrollView {
+                    DiffView(
+                        diff: diff,
+                        contentID: "\(file.id):\(viewModel.fileDiffRevision)",
+                        presentation: layout == .inline ? .inline : .split
+                    )
                     .padding(12)
+                }
             } else if file.status == .untracked {
-                Text("New file — stage it to see the diff.")
+                Text("New file — no preview available.")
                     .foregroundStyle(.secondary)
                     .padding(24)
             } else {

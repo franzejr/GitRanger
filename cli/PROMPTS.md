@@ -77,12 +77,12 @@ Description:
 
 ## Partial diff prompt
 
-Quick reviews include at most 30,000 bytes of the diff, preserving UTF-8
+Quick reviews include at most 150,000 bytes of the diff, preserving UTF-8
 boundaries. When the diff exceeds that limit, GitRanger supplies its prefix and
 replaces the coverage sentence with this exact text:
 
 ```text
-Coverage warning: Partial review: the diff exceeded the 30000-byte quick-review limit, so findings do not cover the entire change. Every agent must state that its findings are limited to the supplied prefix.
+Coverage warning: Partial review: the diff exceeded the 150000-byte quick-review limit, so findings do not cover the entire change. Every agent must state that its findings are limited to the supplied prefix.
 ```
 
 The final review also includes the partial-coverage warning. A completed review

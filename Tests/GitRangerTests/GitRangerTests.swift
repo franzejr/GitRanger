@@ -1052,7 +1052,7 @@ final class ReviewRoutineTests: XCTestCase {
         XCTAssertTrue(comment.contains("**Mode:** Quick review"))
         XCTAssertTrue(comment.contains("test-model · effort: low"))
         let partial = RoutineReviewPipeline.buildComment(
-            request: request, agents: [agent], diff: String(repeating: "+line\n", count: 6_000)
+            request: request, agents: [agent], diff: String(repeating: "+line\n", count: 26_000)
         )
         XCTAssertTrue(partial.contains("> **Partial review:"))
         XCTAssertFalse(comment.contains("Partial review:"))
@@ -1363,7 +1363,7 @@ final class ReviewRoutineTests: XCTestCase {
             ),
             pullRequest: pr, agentIDs: ["summary"], provider: nil, modelName: nil
         )
-        let warning = ReviewDiffScope.warning(for: String(repeating: "x", count: 30_001))!
+        let warning = ReviewDiffScope.warning(for: String(repeating: "x", count: 150_001))!
         try await engine.finish(
             runID: run.id, request: request,
             output: RoutinePipelineOutput(

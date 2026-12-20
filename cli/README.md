@@ -151,7 +151,7 @@ normal diff command cannot represent a large PR, the adapter loads 100 files per
 page, up to GitHub's 3,000-file limit. It refuses to review when the file count,
 revision, or any patch is incomplete.
 
-Quick reviews intentionally cap provider input at 30,000 bytes. When that cap is
+Quick reviews intentionally cap provider input at 150,000 bytes. When that cap is
 reached, both the provider prompt and final review comment display an explicit
 partial-coverage warning.
 

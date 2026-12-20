@@ -8,7 +8,8 @@ extension PRReviewViewModel {
         let repo: Repo
         let pr: PullRequest
         let provider: any AIServiceProtocol
-        let repoPath: URL
+        let material: ReviewMaterial
+        let prior: PriorReview?
     }
 
     func enabledAgents(for repo: Repo) -> [ReviewAgent] {
@@ -18,7 +19,7 @@ extension PRReviewViewModel {
         }
     }
 
-    func generateSubAgentReviews(repo: Repo) async {
+    func generateSubAgentReviews(repo: Repo, incremental: Bool = false) async {
         guard let pr = selectedPR, let diff else { return }
         let agents = enabledAgents(for: repo)
         let customAgents = repo.customAgents.filter(\.isEnabled)
@@ -32,19 +33,16 @@ extension PRReviewViewModel {
             let input = try await buildPRInput(
                 pr: pr, repo: repo, diff: diff
             )
-            let ctx = ReviewContext(
-                input: input,
-                repo: repo,
-                pr: pr,
-                provider: AIServiceFactory.activeProvider(),
-                repoPath: URL(fileURLWithPath: repo.localPath)
-            )
-
-            await runAllAgents(
-                agents: agents,
-                customAgents: customAgents,
-                ctx: ctx
-            )
+            let provider = AIServiceFactory.activeProvider()
+            let prior = incremental ? previousReview : nil
+            try await withReviewMaterial(
+                repo: repo, pr: pr, diff: diff, provider: provider, since: prior?.head
+            ) { material in
+                let ctx = ReviewContext(
+                    input: input, repo: repo, pr: pr, provider: provider, material: material, prior: prior
+                )
+                await self.runAllAgents(agents: agents, customAgents: customAgents, ctx: ctx)
+            }
         } catch {
             self.error = error.localizedDescription
             agentLoading = []
@@ -72,16 +70,14 @@ extension PRReviewViewModel {
             )
 
             let customInstructions = repo.agentPrompts?[agent.rawValue]
-            let prompt = PromptBuilder.buildSubAgentPrompt(
-                agent: agent,
-                input: input,
-                customInstructions: customInstructions
-            )
             let provider = AIServiceFactory.activeProvider()
-            let result = try await provider.generate(
-                prompt: prompt,
-                repoPath: URL(fileURLWithPath: repo.localPath)
-            )
+            let result = try await runReview(repo: repo, pr: pr, diff: diff, provider: provider) { part in
+                PromptBuilder.buildSubAgentPrompt(
+                    agent: agent,
+                    input: input.replacingDiff(part),
+                    customInstructions: customInstructions
+                )
+            }
 
             agentReviews[agent] = result
             agentVerdicts[agent] = Self.parseVerdict(result)
@@ -122,15 +118,13 @@ extension PRReviewViewModel {
             let input = try await buildPRInput(
                 pr: pr, repo: repo, diff: diff
             )
-            let prompt = PromptBuilder.buildCustomAgentPrompt(
-                customAgent: customAgent,
-                input: input
-            )
             let provider = AIServiceFactory.activeProvider()
-            let result = try await provider.generate(
-                prompt: prompt,
-                repoPath: URL(fileURLWithPath: repo.localPath)
-            )
+            let result = try await runReview(repo: repo, pr: pr, diff: diff, provider: provider) { part in
+                PromptBuilder.buildCustomAgentPrompt(
+                    customAgent: customAgent,
+                    input: input.replacingDiff(part)
+                )
+            }
 
             customAgentReviews[agentId] = result
             customAgentVerdicts[agentId] = Self.parseVerdict(result)
@@ -172,16 +166,14 @@ extension PRReviewViewModel {
             let input = try await buildPRInput(
                 pr: pr, repo: repo, diff: diff
             )
-            let prompt = PromptBuilder.buildDeepVerifyPrompt(
-                agent: agent,
-                firstReview: firstReview,
-                input: input
-            )
             let provider = AIServiceFactory.activeProvider()
-            let result = try await provider.generate(
-                prompt: prompt,
-                repoPath: URL(fileURLWithPath: repo.localPath)
-            )
+            let result = try await runReview(repo: repo, pr: pr, diff: diff, provider: provider) { part in
+                PromptBuilder.buildDeepVerifyPrompt(
+                    agent: agent,
+                    firstReview: firstReview,
+                    input: input.replacingDiff(part)
+                )
+            }
 
             agentDeepReviews[agent] = result
             agentDeepVerdicts[agent] = Self.parseVerdict(result)
@@ -288,15 +280,15 @@ extension PRReviewViewModel {
             let prompts = ctx.repo.agentPrompts
             group.addTask {
                 do {
-                    let prompt = PromptBuilder.buildSubAgentPrompt(
-                        agent: agent,
-                        input: ctx.input,
-                        customInstructions: prompts?[agent.rawValue]
-                    )
-                    let result = try await ctx.provider.generate(
-                        prompt: prompt,
-                        repoPath: ctx.repoPath
-                    )
+                    let result = try await ctx.material.generate(
+                        provider: ctx.provider, priorReview: ctx.prior?.findings[agent.rawValue]
+                    ) { part in
+                        PromptBuilder.buildSubAgentPrompt(
+                            agent: agent,
+                            input: ctx.input.replacingDiff(part),
+                            customInstructions: prompts?[agent.rawValue]
+                        )
+                    }
                     return .builtIn(agent, .success(result))
                 } catch {
                     return .builtIn(agent, .failure(error))
@@ -308,14 +300,14 @@ extension PRReviewViewModel {
             customAgentLoading.insert(custom.id)
             group.addTask {
                 do {
-                    let prompt = PromptBuilder.buildCustomAgentPrompt(
-                        customAgent: custom,
-                        input: ctx.input
-                    )
-                    let result = try await ctx.provider.generate(
-                        prompt: prompt,
-                        repoPath: ctx.repoPath
-                    )
+                    let result = try await ctx.material.generate(
+                        provider: ctx.provider, priorReview: ctx.prior?.findings["custom_" + custom.id]
+                    ) { part in
+                        PromptBuilder.buildCustomAgentPrompt(
+                            customAgent: custom,
+                            input: ctx.input.replacingDiff(part)
+                        )
+                    }
                     return .custom(custom.id, .success(result))
                 } catch {
                     return .custom(custom.id, .failure(error))

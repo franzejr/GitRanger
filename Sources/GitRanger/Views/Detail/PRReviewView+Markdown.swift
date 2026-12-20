@@ -4,19 +4,22 @@ import SwiftUI
 
 @MainActor
 extension PRReviewView {
-    private enum MarkdownBlock {
-        case line(String)
-        case code(String)
-        case empty
-    }
-
     func markdownView(_ text: String) -> some View {
-        let blocks = parseMarkdownBlocks(text)
+        ReviewMarkdown(text: text)
+    }
+}
+
+struct ReviewMarkdown: View {
+    let text: String
+
+    var body: some View {
+        let blocks = ReviewBlock.parse(text)
         return VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .empty:
                     Spacer().frame(height: 4)
+                case .patch(let file): ProposalPatchView(file: file)
                 case .code(let code):
                     codeBlockView(code)
                 case .line(let line):
@@ -25,38 +28,6 @@ extension PRReviewView {
             }
         }
         .textSelection(.enabled)
-    }
-
-    private func parseMarkdownBlocks(_ text: String) -> [MarkdownBlock] {
-        let lines = text.components(separatedBy: "\n")
-        var blocks: [MarkdownBlock] = []
-        var inCodeBlock = false
-        var codeLines: [String] = []
-
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") {
-                if inCodeBlock {
-                    blocks.append(.code(codeLines.joined(separator: "\n")))
-                    codeLines = []
-                    inCodeBlock = false
-                } else {
-                    inCodeBlock = true
-                }
-            } else if inCodeBlock {
-                codeLines.append(line)
-            } else if trimmed.isEmpty {
-                blocks.append(.empty)
-            } else {
-                blocks.append(.line(trimmed))
-            }
-        }
-
-        if !codeLines.isEmpty {
-            blocks.append(.code(codeLines.joined(separator: "\n")))
-        }
-
-        return blocks
     }
 
     private func codeBlockView(_ code: String) -> some View {
@@ -85,6 +56,10 @@ extension PRReviewView {
             Text(inlineMarkdown(String(line.dropFirst(3))))
                 .font(.title3.bold())
                 .padding(.top, 4)
+        } else if line.hasPrefix("#### ") {
+            Text(inlineMarkdown(String(line.dropFirst(5))))
+                .font(.subheadline.bold())
+                .padding(.top, 6)
         } else if line.hasPrefix("### ") {
             Text(inlineMarkdown(String(line.dropFirst(4))))
                 .font(.headline)

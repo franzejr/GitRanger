@@ -17,6 +17,7 @@ struct AIAvailabilityStatus: Sendable {
 }
 
 protocol AIServiceProtocol {
+    var usesReviewCheckout: Bool { get }
     var displayName: String { get }
     var modelName: String { get }
     var reasoningEffort: String { get }
@@ -33,6 +34,7 @@ protocol AIServiceProtocol {
 }
 
 extension AIServiceProtocol {
+    var usesReviewCheckout: Bool { false }
     var reasoningEffort: String { "provider default" }
 
     func generate(

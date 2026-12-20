@@ -3,9 +3,11 @@ import SwiftData
 struct PRReviewSessionKey: Hashable {
     let repoURL: String
     let prNumber: Int
+    let account: String?
     let headSHA: String
 
-    init(repoURL: String, pullRequest: PullRequest) {
+    init(repoURL: String, pullRequest: PullRequest, account: String? = nil) {
+        self.account = account
         self.repoURL = repoURL
         self.prNumber = pullRequest.number
         self.headSHA = pullRequest.headRefOid
@@ -40,11 +42,13 @@ final class PRReviewSessionStore {
     func select(
         _ pullRequest: PullRequest,
         repoURL: String,
+        account: String? = nil,
         modelContext: ModelContext? = nil
     ) -> Bool {
         let key = PRReviewSessionKey(
             repoURL: repoURL,
-            pullRequest: pullRequest
+            pullRequest: pullRequest,
+            account: account
         )
         selectedKey = key
         markAccessed(key)
@@ -69,11 +73,13 @@ final class PRReviewSessionStore {
 
     func activity(
         for pullRequest: PullRequest,
-        repoURL: String
+        repoURL: String,
+        account: String? = nil
     ) -> PRReviewActivity? {
         let key = PRReviewSessionKey(
             repoURL: repoURL,
-            pullRequest: pullRequest
+            pullRequest: pullRequest,
+            account: account
         )
         return sessions[key]?.activity
     }

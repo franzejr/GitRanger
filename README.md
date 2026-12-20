@@ -25,6 +25,14 @@ A native macOS app that turns commits, diffs, and pull requests into plain-Engli
 
 Every commit gets a one-liner, a contextual explanation, an impact level (patch / minor / major / breaking), and category tags (bugfix, feature, refactor, docs, test, chore). Select multiple commits and generate a cohesive narrative that tells the story of your changes across time.
 
+### GitHub Inbox
+
+Open **Inbox** in a GitHub repository to see up to 30 open items per group across review requests, assigned issues and your own pull requests. Use **J/K** to navigate. **Done** is local to the repository and account. Undo with **⌘Z**. Updated items return to **Pending** on refresh.
+
+- **Review** opens the existing PR review and agent results. **⌘D** opens **Files & Diff**. Filter by path and use **↑/↓** in the file list or **⌥↑/↓** to change files.
+- **AI Fix** sends item context to your configured provider on request. Inspect proposed changes by file and copy a patch. Generating a proposal does not apply it or post to GitHub.
+- For a read-only view of this checkout, run **`.build/debug/GitRanger --local-review`** from the project root after `swift build`. Launch without the flag for the full app.
+
 ### Pull Request Code Reviews
 
 Fetch open, closed, merged, or pending-review PRs directly from GitHub. Run a single-pass AI review with one click, then optionally run a **second validation pass** that re-examines the diff to confirm or challenge the first review's findings.
@@ -72,7 +80,11 @@ The **Agent Activity** dashboard shows every queued and active review, its curre
 
 Routines run while GitRanger is open, including when it is operating from the menu bar. Automatic routines only post comments; they never approve or merge a pull request.
 
-Large GitHub diffs fall back to paginated file patches. Missing or truncated patches stop the review with an actionable error. Reviews limited to the first 30,000 diff characters disclose partial coverage in the prompt and consolidated comment. Permanent failures and cancellations are not retried automatically for the same head; temporary failures get at most two retries, after 5 and 15 minutes. Manual Retry and new commits remain eligible.
+Large GitHub diffs fall back to paginated file patches. Missing or truncated patches stop the review with an actionable error. Permanent failures and cancellations are not retried automatically for the same head; temporary failures get at most two retries, after 5 and 15 minutes. Manual Retry and new commits remain eligible.
+
+The macOS app sends up to 150,000 diff characters per part for PR reviews and AI Fix. It groups files, splits oversized patches on line boundaries when possible, and combines the responses. Each part can incur another provider call per agent. Quick routines remain diff-only and require every requested agent to return a verdict for every part before publication. Generated assets such as minified bundles and source maps are excluded when other files remain. Interactive reviews can include them.
+
+With repository context enabled, interactive Codex CLI and Claude Code reviews reuse the imported Git repository. GitRanger fetches a missing PR ref from origin using local Git credentials and creates a temporary detached worktree at the requested commit. If unavailable, the app uses the supplied diff alone. After an earlier agent review, **Review changes since** compares the previous reviewed commit to the current head. Missing history, a divergent branch or an empty comparison falls back to the full PR. Run all agents for a fresh review of the full PR.
 
 Failed runs show a concise explanation and whether another attempt is running, a retry is eligible after a future poll, or automatic retries are paused. Expand **Technical details** to inspect the original provider error. Partial-review notices are preserved when results are combined and saved for preview or publication.
 
@@ -176,9 +188,9 @@ For Anthropic API or OpenAI, add your API key in **Settings > AI Provider** insi
 ## PR Reviews Setup
 
 1. Install GitHub CLI: `brew install gh`
-2. Authenticate: `gh auth login`
+2. Run `gh auth login` or add a personal access token under **Settings > Accounts**. GitRanger stores the token in macOS Keychain. Both options require GitHub CLI.
 3. Import a GitHub repo in the app
-4. Switch to the **Pull Requests** tab
+4. Open **Inbox** or **Pull Requests**
 
 **Per-repo settings** (right-click a repo > Settings):
 - Choose which `gh` account to use (multi-account support)

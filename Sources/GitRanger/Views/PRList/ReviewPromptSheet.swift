@@ -35,6 +35,12 @@ struct ReviewPromptSheet: View {
             loadAgentPrompts()
             Task {
                 ghAccounts = await GitHubService.shared.listAccounts()
+                if let login = UserDefaults.standard.string(forKey: GitHubToken.loginKey), !login.isEmpty {
+                    ghAccounts.append(GitHubToken.prefix + login)
+                }
+                if !selectedAccount.isEmpty, !ghAccounts.contains(selectedAccount) {
+                    ghAccounts.append(selectedAccount)
+                }
             }
         }
     }

@@ -189,15 +189,8 @@ struct PRListView: View {
 
     @ViewBuilder
     private var accountMenu: some View {
-        if let repo, viewModel.isGitHubRepo, !viewModel.ghAccounts.isEmpty {
-            Menu("GitHub Account") {
-                ForEach(viewModel.ghAccounts, id: \.self) { account in
-                    Button(account) {
-                        repo.ghAccount = account
-                        viewModel.currentGhUser = nil
-                    }
-                }
-            }
+        if let repo, viewModel.isGitHubRepo {
+            GitHubAccountMenu(repo: repo, accounts: viewModel.ghAccounts)
         }
         if let repo, viewModel.isGitLabRepo, !viewModel.glHosts.isEmpty {
             Menu("GitLab Host") {

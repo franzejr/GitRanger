@@ -145,6 +145,9 @@ struct SettingsView: View {
                             .foregroundStyle(GRTheme.muted(colorScheme))
                     }
                 }
+                settingsRow("GitHub token", alignment: .top) {
+                    GitHubTokenSettings()
+                }
                 settingsRow("GitHub CLI") {
                     pathField(value: $ghPath, placeholder: "Auto-detect gh", message: "Select gh")
                 }

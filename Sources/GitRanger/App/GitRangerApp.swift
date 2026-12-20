@@ -24,6 +24,7 @@ extension Bundle {
 
 @main
 struct GitRangerApp: App {
+    private static let localReview = CommandLine.arguments.contains("--local-review")
     @State private var pollService = PollService()
     @State private var routineEngine = RoutineEngine()
 
@@ -74,7 +75,7 @@ struct GitRangerApp: App {
         let config = ModelConfiguration(
             "GitNarrate",
             schema: schema,
-            isStoredInMemoryOnly: false
+            isStoredInMemoryOnly: Self.localReview
         )
         do {
             return try ModelContainer(for: schema, configurations: [config])
@@ -85,23 +86,30 @@ struct GitRangerApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(routineEngine: routineEngine)
-                .tint(GRTheme.accent)
-                .onAppear {
-                    // Activate the app window (needed for SPM builds without app bundle)
-                    NSApplication.shared.setActivationPolicy(.regular)
-                    NSApplication.shared.activate(ignoringOtherApps: true)
-
-                    // Set app icon from bundled resource
-                    if let iconURL = Bundle.safeModule?.url(forResource: "AppIcon", withExtension: "icns"),
-                       let icon = NSImage(contentsOf: iconURL) {
-                        NSApplication.shared.applicationIconImage = icon
-                    }
-
-                    let context = sharedModelContainer.mainContext
-                    pollService.start(modelContext: context)
-                    routineEngine.start(modelContext: context)
+            Group {
+                if Self.localReview {
+                    LocalReviewView()
+                } else {
+                    ContentView(routineEngine: routineEngine)
                 }
+            }
+            .tint(GRTheme.accent)
+            .onAppear {
+                // Activate the app window (needed for SPM builds without app bundle)
+                NSApplication.shared.setActivationPolicy(.regular)
+                NSApplication.shared.activate(ignoringOtherApps: true)
+
+                // Set app icon from bundled resource
+                if let iconURL = Bundle.safeModule?.url(forResource: "AppIcon", withExtension: "icns"),
+                   let icon = NSImage(contentsOf: iconURL) {
+                    NSApplication.shared.applicationIconImage = icon
+                }
+
+                guard !Self.localReview, !CommandLine.arguments.contains("--no-background-sync") else { return }
+                let context = sharedModelContainer.mainContext
+                pollService.start(modelContext: context)
+                routineEngine.start(modelContext: context)
+            }
         }
         .modelContainer(sharedModelContainer)
         .defaultSize(width: 1280, height: 820)
@@ -136,7 +144,7 @@ struct GitRangerApp: App {
             Button("Sync All Now") {
                 pollService.pollNow()
             }
-            .disabled(pollService.isPolling)
+            .disabled(Self.localReview || pollService.isPolling)
 
             Divider()
 

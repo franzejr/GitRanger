@@ -113,6 +113,10 @@ final class CodexCLIService: AIServiceProtocol {
         return try PromptBuilder.parseCommitSummary(raw: output)
     }
 
+    var usesReviewCheckout: Bool {
+        UserDefaults.standard.object(forKey: "codexRepoContext") as? Bool ?? true
+    }
+
     func generate(prompt: String, repoPath: URL?) async throws -> String {
         try await generate(prompt: prompt, repoPath: repoPath, timeout: 300)
     }

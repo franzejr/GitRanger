@@ -33,8 +33,14 @@ final class GitHubService {
             }
     }
 
-    private func shellEnv(account: String? = nil) async -> [String: String] {
+    func shellEnv(
+        account: String? = nil,
+        readToken: (String) throws -> String = GitHubToken.read
+    ) async throws -> [String: String] {
         var env = baseShellEnv()
+        if let account, account.hasPrefix(GitHubToken.prefix), let login = GitHubToken.login(for: account) {
+            return try GitHubToken.environment(env, token: readToken(login))
+        }
         if let account {
             // Get token for specific account
             if let result = try? await runGh(
@@ -160,7 +166,7 @@ final class GitHubService {
             args += ["--search", search]
         }
 
-        let env = await shellEnv(account: account)
+        let env = try await shellEnv(account: account)
         let output = try await runGhOrThrow(arguments: args, environment: env, timeout: 30)
 
         guard let data = output.data(using: .utf8) else {
@@ -174,8 +180,8 @@ final class GitHubService {
     // MARK: - Current User
 
     func currentUser(account: String? = nil) async -> String? {
-        let env = await shellEnv(account: account)
-        guard let result = try? await runGh(
+        guard let env = try? await shellEnv(account: account),
+              let result = try? await runGh(
             arguments: ["api", "user", "--jq", ".login"],
             environment: env, timeout: 10
         ), result.exitCode == 0 else { return nil }
@@ -191,7 +197,7 @@ final class GitHubService {
             throw GitHubError.repoNotFound(repoUrl)
         }
 
-        let env = await shellEnv(account: account)
+        let env = try await shellEnv(account: account)
         return try await GitHubPRDiffLoader.load(slug: slug, number: prNumber) { arguments in
             try await self.runGhOrThrow(arguments: arguments, environment: env, timeout: 30)
         }
@@ -204,7 +210,7 @@ final class GitHubService {
             throw GitHubError.repoNotFound(repoUrl)
         }
 
-        let env = await shellEnv(account: account)
+        let env = try await shellEnv(account: account)
         let output = try await runGhOrThrow(
             arguments: ["pr", "view", "\(prNumber)", "-R", slug, "--json", "title,body"],
             environment: env,
@@ -226,7 +232,7 @@ final class GitHubService {
             throw GitHubError.repoNotFound(repoUrl)
         }
 
-        let env = await shellEnv(account: account)
+        let env = try await shellEnv(account: account)
         _ = try await runGhOrThrow(
             arguments: ["pr", "review", "\(prNumber)", "-R", slug, "--approve"],
             environment: env, timeout: 30
@@ -238,7 +244,7 @@ final class GitHubService {
             throw GitHubError.repoNotFound(repoUrl)
         }
 
-        let env = await shellEnv(account: account)
+        let env = try await shellEnv(account: account)
         _ = try await runGhOrThrow(
             arguments: ["pr", "review", "\(prNumber)", "-R", slug, "--comment", "-b", message],
             environment: env, timeout: 30
@@ -255,7 +261,7 @@ final class GitHubService {
             throw GitHubError.repoNotFound(repoUrl)
         }
 
-        let env = await shellEnv(account: account)
+        let env = try await shellEnv(account: account)
         let output = try await runGhOrThrow(
             arguments: [
                 "api", "repos/\(slug)/issues/\(prNumber)/comments",
@@ -277,7 +283,7 @@ final class GitHubService {
             throw GitHubError.repoNotFound(repoUrl)
         }
 
-        let env = await shellEnv(account: account)
+        let env = try await shellEnv(account: account)
         _ = try await runGhOrThrow(
             arguments: [
                 "pr", "comment", "\(prNumber)", "-R", slug,
@@ -293,7 +299,7 @@ final class GitHubService {
             throw GitHubError.repoNotFound(repoUrl)
         }
 
-        let env = await shellEnv(account: account)
+        let env = try await shellEnv(account: account)
         _ = try await runGhOrThrow(
             arguments: ["pr", "review", "\(prNumber)", "-R", slug, "--request-changes", "-b", message],
             environment: env, timeout: 30
@@ -329,10 +335,19 @@ final class GitHubService {
             arguments: arguments,
             environment: environment, timeout: timeout
         )
+        return try Self.checkedOutput(result, token: environment["GH_TOKEN"])
+    }
+
+    static func checkedOutput(_ result: ShellService.ShellResult, token: String?) throws -> String {
         if result.exitCode != 0 {
-            throw ShellError.nonZeroExit(
-                code: result.exitCode, stderr: result.stderr
-            )
+            var message = result.stderr
+            if let token, !token.isEmpty {
+                message = message.replacingOccurrences(of: token, with: "[redacted]")
+            }
+            throw ShellError.nonZeroExit(code: result.exitCode, stderr: message)
+        }
+        if let token, !token.isEmpty, result.stdout.contains(token) {
+            throw GitHubError.invalidResponse("Unexpected credential in command output.")
         }
         return result.stdout
     }
@@ -350,70 +365,46 @@ final class GitHubService {
     }
 }
 
-// MARK: - JSON DTOs
+extension GitHubService {
+    // MARK: - Inbox
 
-private struct PRListDTO: Codable {
-    let number: Int
-    let title: String
-    let author: AuthorDTO
-    let state: String
-    let headRefName: String
-    let headRefOid: String
-    let baseRefName: String
-    let createdAt: String
-    let updatedAt: String
-    let additions: Int
-    let deletions: Int
-    let changedFiles: Int
-    let url: String
-    let isDraft: Bool
-    let reviewDecision: String?
-    let latestReviews: [ReviewDTO]?
-    let reviewRequests: [ReviewRequestDTO]?
-
-    struct AuthorDTO: Codable {
-        let login: String
-    }
-
-    struct ReviewDTO: Codable {
-        let author: AuthorDTO
-        let state: String
-    }
-
-    struct ReviewRequestDTO: Codable {
-        let login: String?
-        let name: String?
-    }
-
-    func toPullRequest() -> PullRequest {
-        let reviews = (latestReviews ?? []).map {
-            PRReviewStatus(login: $0.author.login, state: $0.state)
+    func inboxItems(group: InboxGroup, repoURL: String, account: String?) async throws -> [InboxItem] {
+        switch group {
+        case .requested, .authored:
+            let query = group == .requested ? "review-requested:@me" : "author:@me"
+            let requests = try await fetchPRList(
+                repoUrl: repoURL, state: "open", search: query + " sort:updated-desc", account: account
+            )
+            return requests.map { group == .requested ? .review($0) : .authored($0) }
+        case .assigned:
+            guard let slug = extractRepoSlug(url: repoURL) else { throw GitHubError.repoNotFound(repoURL) }
+            let env = try await shellEnv(account: account)
+            let output = try await runGhOrThrow(
+                arguments: [
+                    "issue", "list", "-R", slug, "--state", "open", "--limit", String(Self.prPageSize),
+                    "--search", "assignee:@me sort:updated-desc", "--json", "number,title,author,body,url,updatedAt"
+                ],
+                environment: env
+            )
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try decoder.decode([InboxIssue].self, from: Data(output.utf8)).map(InboxItem.issue)
         }
-        let requests = (reviewRequests ?? []).compactMap {
-            $0.login
-        }
+    }
 
-        return PullRequest(
-            number: number,
-            title: title,
-            authorLogin: author.login,
-            state: state,
-            headRefName: headRefName,
-            headRefOid: headRefOid,
-            baseRefName: baseRefName,
-            createdAt: GitProviderDateParser.parse(createdAt) ?? .distantPast,
-            updatedAt: GitProviderDateParser.parse(updatedAt) ?? .distantPast,
-            additions: additions,
-            deletions: deletions,
-            changedFiles: changedFiles,
-            url: url,
-            isDraft: isDraft,
-            reviewDecision: reviewDecision ?? "",
-            reviewRequests: requests,
-            latestReviews: reviews
-        )
+    func verifyToken(_ token: String) async throws -> String {
+        let env = try GitHubToken.environment(baseShellEnv(), token: token)
+        guard let result = try? await runGh(
+            arguments: ["api", "user", "--jq", ".login"], environment: env, timeout: 15
+        ), result.exitCode == 0 else { throw GitHubToken.Failure.invalid }
+        let login = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard login != token, login.range(of: #"^[a-zA-Z0-9_-]{1,100}$"#, options: .regularExpression) != nil
+        else { throw GitHubToken.Failure.invalid }
+        return login
     }
 }
+
+// MARK: - JSON DTOs
 
 private struct PRDetailDTO: Codable {
     let title: String

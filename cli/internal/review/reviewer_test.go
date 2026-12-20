@@ -43,7 +43,11 @@ Validate untrusted input.
 
 func TestPromptTruncatesLargeDiff(t *testing.T) {
 	agents := NewAgents("run", []string{"summary"}, config.Provider{})
-	diff, warning := reviewCoverage(strings.Repeat("x", 50_000))
+	full := strings.Repeat("x", 102_424)
+	if text, warning := reviewCoverage(full); text != full || warning != "" {
+		t.Fatal("diff within the new budget should be included in full")
+	}
+	diff, warning := reviewCoverage(strings.Repeat("x", maxDiffBytes+1))
 	prompt := buildPrompt(domain.PullRequest{Title: "Test"}, "", diff, agents, "low", warning)
 	if strings.Contains(prompt, strings.Repeat("x", maxDiffBytes+1)) {
 		t.Fatal("diff was not truncated")

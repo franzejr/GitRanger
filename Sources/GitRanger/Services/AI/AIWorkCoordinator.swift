@@ -80,6 +80,7 @@ final class CoordinatedAIService: AIServiceProtocol {
         self.coordinator = coordinator
     }
 
+    var usesReviewCheckout: Bool { base.usesReviewCheckout }
     var displayName: String { base.displayName }
     var modelName: String { base.modelName }
     var reasoningEffort: String { base.reasoningEffort }

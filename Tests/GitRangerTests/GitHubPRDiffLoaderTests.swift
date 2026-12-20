@@ -87,7 +87,7 @@ final class GitHubPRDiffLoaderTests: XCTestCase {
     }
 
     func testLargeReviewPromptDisclosesLimitedCoverage() {
-        let diff = String(repeating: "+line\n", count: 6_000)
+        let diff = String(repeating: "+line\n", count: 26_000)
         XCTAssertNotNil(ReviewDiffScope.warning(for: diff))
         XCTAssertTrue(ReviewDiffScope.promptDiff(diff).hasPrefix("Partial review:"))
         XCTAssertNil(ReviewDiffScope.warning(for: "small diff"))

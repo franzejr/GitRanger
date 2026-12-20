@@ -125,10 +125,14 @@ final class ClaudeCodeService: AIServiceProtocol {
             prompt: prompt,
             repoPath: useRepoContext ? repoPath : nil,
             timeout: 90,
-            useTools: useRepoContext
+            useTools: useRepoContext && repoPath != nil
         )
 
         return try PromptBuilder.parseCommitSummary(raw: output)
+    }
+
+    var usesReviewCheckout: Bool {
+        UserDefaults.standard.object(forKey: "claudeRepoContext") as? Bool ?? true
     }
 
     func generate(prompt: String, repoPath: URL?) async throws -> String {
@@ -149,7 +153,7 @@ final class ClaudeCodeService: AIServiceProtocol {
             prompt: prompt,
             repoPath: useRepoContext ? repoPath : nil,
             timeout: timeout,
-            useTools: useRepoContext
+            useTools: useRepoContext && repoPath != nil
         )
     }
 
@@ -222,8 +226,9 @@ final class ClaudeCodeService: AIServiceProtocol {
             args += ["--model", selected]
         }
         if useTools {
-            args += ["--allowedTools", "Read,Grep,Glob"]
+            args += ["--allowedTools", "Read,Grep,Glob", "--tools", "Read,Grep,Glob"]
         }
+        if !useTools { args += ["--tools", ""] }
         if let repoPath {
             args += ["--add-dir", repoPath.path]
         }

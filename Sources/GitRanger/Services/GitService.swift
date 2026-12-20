@@ -233,10 +233,21 @@ final class GitService {
 
     func getStatus(repoPath: URL) async throws -> [ChangedFile] {
         let output = try await shell.execute(
-            "git", arguments: ["status", "--porcelain=v1"],
+            "git", arguments: ["status", "--porcelain=v1", "--untracked-files=all"],
             cwd: repoPath
         )
         return parseStatus(output)
+    }
+
+    func untrackedDiff(repoPath: URL, path: String) async throws -> String {
+        let result = try await shell.run(
+            "git", arguments: ["diff", "--no-index", "--no-ext-diff", "--", "/dev/null", path], cwd: repoPath
+        )
+        // --no-index uses exit code 1 for differences.
+        guard result.exitCode == 0 || result.exitCode == 1 else {
+            throw ShellError.nonZeroExit(code: result.exitCode, stderr: result.stderr)
+        }
+        return result.stdout
     }
 
     func diffFile(repoPath: URL, path: String, staged: Bool) async throws -> String {

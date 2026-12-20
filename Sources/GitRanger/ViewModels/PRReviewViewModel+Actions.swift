@@ -76,8 +76,8 @@ extension PRReviewViewModel {
             headSHA: selectedPR?.headRefOid ?? "unknown"
         )
 
-        if let diff, let warning = ReviewDiffScope.warning(for: diff) {
-            parts += ["> **\(warning)**", ""]
+        if !agentCached.isEmpty || !customAgentCached.isEmpty {
+            parts += ["> Cached findings may reflect earlier diff limits. Check individual review scopes.", ""]
         }
 
         for agent in ReviewAgent.allCases {

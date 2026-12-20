@@ -9,24 +9,38 @@ struct DiffView: View {
     let diff: String
     let contentID: String
     var presentation: DiffPresentation = .inline
-    @Environment(\.colorScheme) private var colorScheme
     @State private var lines: [DiffLine] = []
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: true) {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(lines.indices, id: \.self) { index in
-                    let line = lines[index]
-                    if presentation == .split,
-                       line.kind != .hunk,
-                       line.kind != .metadata {
-                        splitRow(line)
-                    } else {
-                        inlineRow(line)
-                    }
-                }
+        DiffRows(lines: lines, presentation: presentation)
+            // contentID is deliberately small and stable. Using the complete diff
+            // as a task identity would make SwiftUI hash megabytes of text during
+            // every unrelated view update.
+            .task(id: contentID) {
+                lines = []
+                let source = diff
+                let parsed = await Task.detached(priority: .userInitiated) {
+                    DiffParser.parse(source)
+                }.value
+                guard !Task.isCancelled else { return }
+                lines = parsed
             }
-            .padding(.vertical, 8)
+    }
+}
+
+struct DiffRows: View {
+    let lines: [DiffLine]
+    let presentation: DiffPresentation
+    var axes: Axis.Set = .horizontal
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        Group {
+            if axes.isEmpty {
+                rows
+            } else {
+                ScrollView(axes, showsIndicators: true) { rows }
+            }
         }
         .background(GRTheme.code(colorScheme))
         .clipShape(RoundedRectangle(cornerRadius: 9))
@@ -35,66 +49,54 @@ struct DiffView: View {
                 .stroke(GRTheme.line(colorScheme), lineWidth: 1)
         }
         .textSelection(.enabled)
-        // contentID is deliberately small and stable. Using the complete diff
-        // as a task identity would make SwiftUI hash megabytes of text during
-        // every unrelated view update.
-        .task(id: contentID) {
-            lines = []
-            let source = diff
-            let parsed = await Task.detached(priority: .userInitiated) {
-                DiffParser.parse(source)
-            }.value
-            guard !Task.isCancelled else { return }
-            lines = parsed
+    }
+
+    private var rows: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(lines.indices, id: \.self) { index in
+                let line = lines[index]
+                if presentation == .split,
+                   line.kind != .hunk,
+                   line.kind != .metadata {
+                    splitRow(line)
+                } else {
+                    inlineRow(line)
+                }
+            }
         }
+        .padding(.vertical, 8)
     }
 
     private func inlineRow(_ line: DiffLine) -> some View {
-        HStack(spacing: 0) {
-            Text(line.inlineNumber ?? "")
-                .foregroundStyle(GRTheme.muted(colorScheme).opacity(0.65))
-                .frame(width: 44, alignment: .trailing)
-                .padding(.trailing, 10)
-
-            Text(line.sign)
-                .frame(width: 14, alignment: .leading)
-
-            Text(line.text)
-                .frame(minWidth: presentation == .split ? 1_000 : 620, alignment: .leading)
-        }
-        .font(.system(size: 10.5, design: .monospaced))
-        .foregroundStyle(foreground(for: line.kind))
-        .frame(minHeight: 18)
-        .background(background(for: line.kind))
+        cell(line, number: line.inlineNumber, visible: true, minimumWidth: presentation == .split ? 1_000 : 620)
     }
 
     private func splitRow(_ line: DiffLine) -> some View {
-        HStack(spacing: 0) {
-            splitCell(line, side: .old)
-            Rectangle()
-                .fill(GRTheme.line(colorScheme))
-                .frame(width: 1)
-            splitCell(line, side: .new)
+        HStack(alignment: .top, spacing: 0) {
+            cell(line, number: line.oldNumber, visible: line.isVisible(on: .old), minimumWidth: 430)
+            Divider()
+            cell(line, number: line.newNumber, visible: line.isVisible(on: .new), minimumWidth: 430)
         }
-        .frame(minHeight: 18)
     }
 
-    private func splitCell(_ line: DiffLine, side: DiffSide) -> some View {
-        let visible = line.isVisible(on: side)
-        return HStack(spacing: 0) {
-            Text(visible ? line.number(for: side) ?? "" : "")
-                .foregroundStyle(GRTheme.muted(colorScheme).opacity(0.65))
+    private func cell(_ line: DiffLine, number: String?, visible: Bool, minimumWidth: CGFloat) -> some View {
+        let wrap = !axes.contains(.horizontal)
+        return HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(visible ? number ?? "" : "")
+                .foregroundStyle(GRTheme.mutedSecondary(colorScheme))
                 .frame(width: 44, alignment: .trailing)
                 .padding(.trailing, 10)
-
             Text(visible ? line.sign : "")
                 .frame(width: 14, alignment: .leading)
-
-            Text(visible ? line.text : "")
-                .frame(minWidth: 430, alignment: .leading)
+            Text(verbatim: visible ? line.text : "")
+                .fixedSize(horizontal: !wrap, vertical: true)
+                .frame(minWidth: wrap ? 0 : minimumWidth, maxWidth: wrap ? .infinity : nil, alignment: .leading)
+                .padding(.trailing, 12)
         }
-        .font(.system(size: 10.5, design: .monospaced))
+        .font(.system(size: wrap ? 12 : 10.5, design: .monospaced))
         .foregroundStyle(foreground(for: line.kind))
+        .frame(minHeight: 18, alignment: .topLeading)
+        .padding(.vertical, wrap ? 1 : 0)
         .background(visible ? background(for: line.kind) : .clear)
     }
 
@@ -147,13 +149,6 @@ struct DiffLine: Sendable {
 
     var inlineNumber: String? {
         kind == .deletion ? oldNumber : newNumber
-    }
-
-    fileprivate func number(for side: DiffSide) -> String? {
-        switch side {
-        case .old: oldNumber
-        case .new: newNumber
-        }
     }
 
     fileprivate func isVisible(on side: DiffSide) -> Bool {

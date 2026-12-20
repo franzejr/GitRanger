@@ -51,6 +51,7 @@ final class ChangesViewModel {
 
     func selectFile(_ file: ChangedFile?, repo: Repo) async {
         selectedFile = file
+        fileDiff = nil
         guard let file else {
             fileDiff = nil
             return
@@ -194,13 +195,18 @@ final class ChangesViewModel {
     private func refreshDiff(for file: ChangedFile, repo: Repo) async {
         let repoPath = URL(fileURLWithPath: repo.localPath)
         do {
-            fileDiff = try await gitService.diffFile(
-                repoPath: repoPath,
-                path: file.path,
-                staged: file.isStaged
-            )
+            let diff: String
+            if file.status == .untracked {
+                diff = try await gitService.untrackedDiff(repoPath: repoPath, path: file.path)
+            } else {
+                diff = try await gitService.diffFile(repoPath: repoPath, path: file.path, staged: file.isStaged)
+            }
+            guard selectedFile?.id == file.id else { return }
+            fileDiff = diff
         } catch {
+            guard selectedFile?.id == file.id else { return }
             fileDiff = nil
+            self.error = error.localizedDescription
         }
         fileDiffRevision &+= 1
     }

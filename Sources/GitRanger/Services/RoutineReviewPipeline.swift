@@ -91,6 +91,7 @@ actor RoutineReviewPipeline {
         let content = try await PRContentLoader.shared.load(contentRequest).content
         try Task.checkCancellation()
 
+        let scope = ReviewDiffScope(content.diff)
         let input = PromptBuilder.PRReviewInput(
             prTitle: request.pullRequest.title,
             prBody: content.detail.body,
@@ -124,7 +125,7 @@ actor RoutineReviewPipeline {
         await progress(.run(.reviewing, "Running \(jobs.count) review agents"))
         let results = await runJobs(
             jobs,
-            input: input,
+            input: (input, scope),
             request: request,
             provider: provider,
             progress: progress
@@ -134,8 +135,8 @@ actor RoutineReviewPipeline {
         await progress(.run(.aggregating, "Combining agent findings"))
         return RoutinePipelineOutput(
             agents: results,
-            comment: Self.buildComment(request: request, agents: results, diff: content.diff),
-            coverageWarning: ReviewDiffScope.warning(for: content.diff)
+            comment: Self.buildComment(request: request, agents: results, coverageWarning: scope.notice),
+            coverageWarning: scope.notice
         )
     }
 
@@ -174,31 +175,31 @@ actor RoutineReviewPipeline {
 
     private func runJobs(
         _ jobs: [RoutinePipelineJob],
-        input: PromptBuilder.PRReviewInput,
+        input: (pr: PromptBuilder.PRReviewInput, scope: ReviewDiffScope),
         request: RoutinePipelineRequest,
         provider: any AIServiceProtocol,
         progress: @escaping ProgressHandler
     ) async -> [RoutineAgentSnapshot] {
+        let scope = input.scope
         var snapshots = Self.reviewingSnapshots(jobs, provider: provider)
         for snapshot in snapshots {
             await progress(.agent(snapshot))
         }
 
         do {
-            try Task.checkCancellation()
-            let response = try await provider.generate(
-                prompt: Self.buildBatchPrompt(
-                    jobs: jobs,
-                    input: input,
-                    request: request
-                ),
-                repoPath: nil,
-                timeout: 180
-            )
-            let sections = Self.parseBatchSections(
-                response,
-                agentIDs: jobs.map(\.id)
-            )
+            var batches: [[String: String]] = []
+            for (index, part) in scope.parts.enumerated() {
+                try Task.checkCancellation()
+                await progress(.run(.reviewing, "Reviewing diff part \(index + 1) of \(scope.parts.count)"))
+                let prompt = Self.buildBatchPrompt(
+                    jobs: jobs, input: input.pr.replacingDiff(part.text), request: request
+                )
+                let response = try await provider.generate(
+                    prompt: scope.instructions(at: index) + "\n" + prompt, repoPath: nil, timeout: 180
+                )
+                batches.append(Self.parseBatchSections(response, agentIDs: jobs.map(\.id)))
+            }
+            let sections = Self.combineBatches(batches, agentIDs: jobs.map(\.id))
             snapshots = Self.applying(sections, to: snapshots)
         } catch is CancellationError {
             snapshots = Self.finishing(
@@ -340,6 +341,19 @@ extension RoutineReviewPipeline {
         --- Diff ---
         \(truncatedDiff)
         """
+    }
+
+    nonisolated static func combineBatches(
+        _ batches: [[String: String]], agentIDs: [String]
+    ) -> [String: String] {
+        var sections: [String: String] = [:]
+        for id in agentIDs {
+            let responses = batches.compactMap { $0[id] }
+            guard responses.count == batches.count, !responses.isEmpty,
+                  responses.allSatisfy({ PRReviewViewModel.parseVerdict($0) != nil }) else { continue }
+            sections[id] = ReviewDiffScope.combined(responses)
+        }
+        return sections
     }
 
     nonisolated static func parseBatchSections(

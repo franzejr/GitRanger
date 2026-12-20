@@ -209,6 +209,7 @@ final class PRListViewModel {
         loadID: UUID
     ) async {
         guard activeCacheKey != context.cacheKey else { return }
+        if activeCacheKey?.account != context.githubAccount { currentGhUser = nil }
         activeCacheKey = context.cacheKey
         pullRequests = []
         isShowingCachedResults = false

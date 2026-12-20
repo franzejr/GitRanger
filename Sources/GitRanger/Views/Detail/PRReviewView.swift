@@ -88,6 +88,7 @@ struct PRReviewView: View {
     @Bindable var viewModel: PRReviewViewModel
     @Environment(\.colorScheme) var colorScheme
     var repo: Repo?
+    var showInlineDiff = true
     @State var copied = false
     @State var selectedTab: ReviewTab = .review
     @State var expandedAgents: Set<ReviewAgent> = []
@@ -108,9 +109,17 @@ struct PRReviewView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         prHeader
+                        ReviewScopeView(session: viewModel)
+                        if let prior = viewModel.previousReview, let repo {
+                            Button("Review changes since \(prior.head.prefix(8))") {
+                                Task { await viewModel.generateSubAgentReviews(repo: repo, incremental: true) }
+                            }
+                            .disabled(viewModel.activity != nil || viewModel.diff == nil)
+                            .help("Run enabled agents on new changes. Falls back to the full PR after a rebase.")
+                        }
                         actionMessage
                         reviewSection
-                        diffSection
+                        if showInlineDiff { diffSection }
                     }
                     .padding(.horizontal, 24)
                     .padding(.top, 20)
