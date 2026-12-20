@@ -143,7 +143,7 @@ struct RepoListView: View {
     }
 
     private func repoRow(_ repo: Repo) -> some View {
-        let isSelected = viewModel.selectedRepoId == repo.id
+        let isSelected = !isRoutinesSelected && viewModel.selectedRepoId == repo.id
 
         return Button {
             onSelectRepository()

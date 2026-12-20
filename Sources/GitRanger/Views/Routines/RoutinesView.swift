@@ -26,6 +26,7 @@ struct RoutineListView: View {
                     Button("New Routine") { presentEditor(nil) }
                         .buttonStyle(.borderedProminent)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 8) {
